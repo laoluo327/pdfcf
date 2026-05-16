@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF文件拆分工具</title>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+</head>
+<body class="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50">
+  <!-- 模态框 -->
+  <div id="previewModal" class="fixed inset-0 bg-black bg-opacity-80 hidden z-50 items-center justify-center p-4">
+    <div class="relative max-w-5xl max-h-[90vh] w-full">
+      <button id="closeModal" class="absolute -top-12 right-0 text-white text-3xl hover:text-gray-300 transition-colors">
+        <i class="fa-solid fa-times"></i>
+      </button>
+      <div class="bg-white rounded-2xl overflow-hidden shadow-2xl">
+        <div class="bg-gray-100 p-4 border-b flex items-center justify-between">
+          <h3 id="modalTitle" class="font-semibold text-gray-800">预览</h3>
+          <span class="text-sm text-gray-500">点击关闭按钮或按ESC键关闭</span>
+        </div>
+        <div class="p-4 bg-gray-200 overflow-auto max-h-[calc(90vh-80px)] relative" id="modalImageContainer" style="display: flex; justify-content: center; align-items: center;">
+          <img id="modalImage" src="" alt="预览" class="shadow-lg" style="transform: rotate(-90deg);" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div class="text-center mb-8">
+      <div class="inline-flex items-center justify-center w-16 h-16 bg-blue-600 rounded-full mb-4">
+        <i class="fa-solid fa-file-pdf text-white text-2xl"></i>
+      </div>
+      <h1 class="text-3xl font-bold text-gray-900">PDF文件拆分工具</h1>
+      <p class="mt-2 text-gray-600">上传PDF文件，按页面拆分，自动提取名称或手动重命名</p>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-xl p-6 mb-6">
+      <div class="flex flex-col sm:flex-row items-center gap-4">
+        <label class="flex-1 flex flex-col items-center justify-center w-full sm:w-64 h-32 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-500 hover:bg-blue-50 transition-colors">
+          <input
+            id="fileInput"
+            type="file"
+            accept="application/pdf"
+            class="hidden"
+          />
+          <i class="fa-solid fa-upload text-gray-400 text-2xl mb-2"></i>
+          <span class="text-sm text-gray-500">点击或拖拽上传PDF</span>
+        </label>
+
+        <div id="fileInfo" class="hidden flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-lg">
+          <i class="fa-solid fa-file-pdf text-blue-600"></i>
+          <span id="fileName" class="text-sm font-medium text-gray-700 truncate max-w-xs"></span>
+          <button id="clearBtn" class="p-1 hover:bg-gray-200 rounded transition-colors">
+            <i class="fa-solid fa-x text-gray-500"></i>
+          </button>
+        </div>
+
+        <button
+          id="uploadBtn"
+          disabled
+          class="px-6 py-3 bg-blue-600 text-white font-medium rounded-xl hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+        >
+          <i class="fa-solid fa-upload"></i>
+          <span>开始拆分</span>
+        </button>
+      </div>
+
+      <div id="errorMsg" class="hidden mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2">
+        <i class="fa-solid fa-circle-exclamation text-red-500"></i>
+        <span id="errorText" class="text-red-600"></span>
+      </div>
+
+      <div class="mt-4">
+        <button id="toggleDebug" class="px-4 py-2 bg-yellow-100 text-yellow-800 rounded-lg hover:bg-yellow-200 transition-colors text-sm flex items-center gap-2">
+          <i class="fa-solid fa-bug"></i>
+          <span>显示调试信息</span>
+        </button>
+      </div>
+
+      <div id="debugInfo" class="hidden mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+        <p class="text-yellow-700 text-sm font-medium">调试信息：</p>
+        <pre id="debugContent" class="text-xs mt-1 bg-yellow-100 p-2 rounded overflow-x-auto whitespace-pre-wrap max-h-48 overflow-y-auto"></pre>
+      </div>
+    </div>
+
+    <div id="resultsContainer" class="hidden grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div class="lg:col-span-3">
+        <div class="bg-white rounded-2xl shadow-xl p-6 sticky top-6">
+          <h2 class="text-xl font-semibold text-gray-900 mb-4">预览</h2>
+          <div id="previewArea" class="flex flex-col items-center justify-center bg-gray-50 rounded-xl overflow-hidden" style="height: calc(100vh - 200px); min-height: 600px;">
+            <i class="fa-solid fa-eye text-gray-300 text-4xl mb-3"></i>
+            <p class="text-gray-400 text-center">点击右侧页面的预览按钮查看内容</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-2">
+        <div class="bg-white rounded-2xl shadow-xl p-6">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 gap-2">
+            <h2 class="text-xl font-semibold text-gray-900">拆分结果</h2>
+            <div class="flex items-center gap-2">
+              <button
+                id="downloadAllBtn"
+                disabled
+                class="px-4 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+              >
+                <i class="fa-solid fa-cloud-download"></i>
+                <span>打包下载全部</span>
+              </button>
+            </div>
+          </div>
+          <div id="pagesList" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="emptyState" class="bg-white rounded-2xl shadow-xl p-8 text-center">
+      <div class="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-blue-100 to-purple-100 rounded-full mb-4">
+        <i class="fa-solid fa-upload text-blue-600 text-3xl"></i>
+      </div>
+      <h3 class="text-lg font-medium text-gray-900 mb-2">上传您的PDF文件</h3>
+      <p class="text-gray-600 max-w-md mx-auto">
+        支持将多页PDF文件按页拆分，自动从每页提取「评估对象」后的名称作为文件名，并支持单页下载和打包下载
+      </p>
+    </div>
+  </div>
+
+  <script>
+    let selectedFile = null;
+    let pdfDoc = null;
+    let pdfBytes = null;
+    let pagesData = [];
+    let currentPreviewDataUrl = null;
+
+    function showDebug(message) {
+      const debugContent = document.getElementById('debugContent');
+      debugContent.textContent += message + '\n';
+      console.log(message);
+    }
+
+    function showError(message) {
+      const errorMsg = document.getElementById('errorMsg');
+      const errorText = document.getElementById('errorText');
+      errorText.textContent = message;
+      errorMsg.classList.remove('hidden');
+      showDebug('ERROR: ' + message);
+    }
+
+    function hideError() {
+      document.getElementById('errorMsg').classList.add('hidden');
+    }
+
+    function checkLibs() {
+      showDebug('=== 检查依赖库 ===');
+      showDebug('typeof PDFLib: ' + typeof PDFLib);
+      showDebug('typeof pdfjsLib: ' + typeof pdfjsLib);
+      showDebug('typeof JSZip: ' + typeof JSZip);
+      showDebug('typeof saveAs: ' + typeof saveAs);
+      
+      if (typeof PDFLib !== 'undefined' && typeof pdfjsLib !== 'undefined' && typeof JSZip !== 'undefined' && typeof saveAs !== 'undefined') {
+        showDebug('所有库加载成功');
+        return true;
+      }
+      showDebug('有库未加载');
+      return false;
+    }
+
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    }
+
+    async function splitPDF(pdf) {
+      const numPages = pdf.numPages;
+      const pages = [];
+
+      for (let i = 1; i <= numPages; i++) {
+        const text = await extractTextFromPage(pdf, i);
+        showDebug('第 ' + i + ' 页提取到的文本片段: ' + text.substring(0, 200).replace(/\n/g, ' '));
+        const name = extractNameFromText(text);
+        pages.push({
+          pageNumber: i,
+          text,
+          name: name || `页面_${i}`,
+        });
+        showDebug('处理第 ' + i + ' 页，名称: ' + (name || '页面_' + i));
+      }
+
+      return pages;
+    }
+
+    async function extractTextFromPage(pdf, pageNumber) {
+      const page = await pdf.getPage(pageNumber);
+      const textContent = await page.getTextContent();
+      return textContent.items
+        .map((item) => item.str)
+        .join(' ');
+    }
+
+    function extractNameFromText(text) {
+      const patterns = [
+        /评估对象[\s：:]*([^\n\r，,。\s]{2,10})/,
+        /评估对象[\s：:]*([A-Za-z\u4e00-\u9fa5]{2,10})/,
+        /评估对象\s*[:：]\s*([^\n\r，,。]{2,20})/,
+        /评估对象\s*[:：]\s*([A-Za-z\u4e00-\u9fa5]{2,20})/,
+        /评估对象[\s：:](.+?)(?=[\s，,。：;；]|$)/,
+      ];
+
+      for (const pattern of patterns) {
+        const match = text.match(pattern);
+        if (match && match[1]) {
+          const name = match[1].trim();
+          if (name.length >= 2) {
+            showDebug('匹配到名称: ' + name + ' (使用模式: ' + pattern + ')');
+            return name;
+          }
+        }
+      }
+
+      showDebug('未匹配到评估对象名称');
+      return '';
+    }
+
+    function clearResults() {
+      document.getElementById('resultsContainer').classList.add('hidden');
+      document.getElementById('emptyState').classList.remove('hidden');
+      document.getElementById('previewArea').innerHTML = `
+        <i class="fa-solid fa-eye text-gray-300 text-4xl mb-3"></i>
+        <p class="text-gray-400 text-center">点击左侧页面的预览按钮查看内容</p>
+      `;
+      pagesData = [];
+      document.getElementById('downloadAllBtn').disabled = true;
+      currentPreviewDataUrl = null;
+    }
+
+    function downloadFile(blob, filename) {
+      showDebug('开始下载文件: ' + filename);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(link.href);
+      showDebug('下载链接已触发');
+    }
+
+    async function extractSinglePage(sourcePdfBytes, pageIndex) {
+      showDebug('开始提取第 ' + (pageIndex + 1) + ' 页...');
+      const copyBytes = sourcePdfBytes.slice(0);
+      const sourcePdfDoc = await PDFLib.PDFDocument.load(copyBytes);
+      const newPdfDoc = await PDFLib.PDFDocument.create();
+      const [copiedPage] = await newPdfDoc.copyPages(sourcePdfDoc, [pageIndex]);
+      copiedPage.setRotation(PDFLib.degrees(-90));
+      newPdfDoc.addPage(copiedPage);
+      const result = await newPdfDoc.save();
+      showDebug('提取完成，大小: ' + result.byteLength + ' 字节');
+      return result;
+    }
+
+    async function renderPage(pageNumber, scale) {
+      const page = await pdfDoc.getPage(pageNumber);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+
+      if (!context) throw new Error('无法创建Canvas');
+
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      await page.render({
+        canvasContext: context,
+        viewport,
+      }).promise;
+
+      return canvas.toDataURL('image/png');
+    }
+
+    window.openModal = function() {
+      if (!currentPreviewDataUrl) return;
+      const previewModal = document.getElementById('previewModal');
+      previewModal.classList.remove('hidden');
+      previewModal.classList.add('flex');
+      const modalImage = document.getElementById('modalImage');
+      modalImage.src = currentPreviewDataUrl;
+      
+      const pageData = pagesData.find(p => document.querySelector('.border-blue-500')?.querySelector('.preview-btn')?.dataset.page == p.pageNumber);
+      if (pageData) {
+        document.getElementById('modalTitle').textContent = `第 ${pageData.pageNumber} 页 - ${pageData.name}`;
+      }
+      
+      // 重置样式
+      modalImage.style.transform = 'rotate(-90deg)';
+      modalImage.style.position = 'relative';
+      modalImage.style.left = '0px';
+      modalImage.style.top = '0px';
+      modalImage.style.maxWidth = '90%';
+      modalImage.style.maxHeight = '90%';
+      modalImage.style.display = 'block';
+      modalImage.style.margin = 'auto';
+      
+      // 简单的拖拽
+      let offsetX = 0, offsetY = 0;
+      let startX, startY;
+      let isDown = false;
+      const container = document.getElementById('modalImageContainer');
+      
+      container.addEventListener('mousedown', function(e) {
+        isDown = true;
+        startX = e.clientX - offsetX;
+        startY = e.clientY - offsetY;
+        modalImage.style.cursor = 'grabbing';
+      });
+      
+      document.addEventListener('mousemove', function(e) {
+        if (!isDown) return;
+        e.preventDefault();
+        offsetX = e.clientX - startX;
+        offsetY = e.clientY - startY;
+        modalImage.style.left = offsetX + 'px';
+        modalImage.style.top = offsetY + 'px';
+      });
+      
+      document.addEventListener('mouseup', function() {
+        isDown = false;
+        modalImage.style.cursor = 'grab';
+      });
+      
+      modalImage.style.cursor = 'grab';
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+      const toggleBtn = document.getElementById('toggleDebug');
+      const debugInfo = document.getElementById('debugInfo');
+      let debugVisible = false;
+      
+      toggleBtn.addEventListener('click', function() {
+        debugVisible = !debugVisible;
+        if (debugVisible) {
+          debugInfo.classList.remove('hidden');
+          toggleBtn.innerHTML = '<i class="fa-solid fa-bug"></i><span>隐藏调试信息</span>';
+        } else {
+          debugInfo.classList.add('hidden');
+          toggleBtn.innerHTML = '<i class="fa-solid fa-bug"></i><span>显示调试信息</span>';
+        }
+      });
+      
+      showDebug('DOM 页面加载完成');
+      
+      const fileInput = document.getElementById('fileInput');
+      const uploadBtn = document.getElementById('uploadBtn');
+      const fileInfo = document.getElementById('fileInfo');
+      const fileName = document.getElementById('fileName');
+      const clearBtn = document.getElementById('clearBtn');
+      const downloadAllBtn = document.getElementById('downloadAllBtn');
+      const closeModal = document.getElementById('closeModal');
+      const previewModal = document.getElementById('previewModal');
+
+      closeModal.addEventListener('click', () => {
+        previewModal.classList.add('hidden');
+        previewModal.classList.remove('flex');
+      });
+
+      previewModal.addEventListener('click', (e) => {
+        if (e.target === previewModal) {
+          previewModal.classList.add('hidden');
+          previewModal.classList.remove('flex');
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !previewModal.classList.contains('hidden')) {
+          previewModal.classList.add('hidden');
+          previewModal.classList.remove('flex');
+        }
+      });
+
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        if (!file.type.includes('application/pdf')) {
+          showError('请上传PDF格式的文件');
+          return;
+        }
+
+        selectedFile = file;
+        fileName.textContent = file.name;
+        fileInfo.classList.remove('hidden');
+        uploadBtn.disabled = false;
+        hideError();
+        clearResults();
+        showDebug('文件已选择: ' + file.name + ', 大小: ' + file.size + ' 字节');
+      });
+
+      clearBtn.addEventListener('click', () => {
+        fileInput.value = '';
+        selectedFile = null;
+        fileInfo.classList.add('hidden');
+        uploadBtn.disabled = true;
+        hideError();
+        clearResults();
+        document.getElementById('debugContent').textContent = '';
+      });
+
+      uploadBtn.addEventListener('click', async () => {
+        showDebug('=== 点击拆分按钮 ===');
+        if (!selectedFile) {
+          showDebug('没有选择文件');
+          return;
+        }
+        if (!checkLibs()) {
+          showError('依赖库加载失败，请刷新页面重试');
+          return;
+        }
+
+        uploadBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>处理中...</span>';
+        uploadBtn.disabled = true;
+
+        try {
+          showDebug('开始读取文件...');
+          const originalBytes = await selectedFile.arrayBuffer();
+          showDebug('文件读取成功，大小: ' + originalBytes.byteLength + ' 字节');
+          
+          showDebug('开始加载PDF (用于提取文本)...');
+          const loadingTask = pdfjsLib.getDocument({ data: originalBytes.slice(0) });
+          pdfDoc = await loadingTask.promise;
+          showDebug('PDF 加载成功，页数: ' + pdfDoc.numPages);
+          
+          pagesData = await splitPDF(pdfDoc);
+          showDebug('拆分完成，共 ' + pagesData.length + ' 页');
+          
+          pdfBytes = originalBytes;
+          displayResults();
+        } catch (err) {
+          showDebug('错误: ' + err.message);
+          showDebug('错误详情: ' + JSON.stringify(err, Object.getOwnPropertyNames(err)));
+          let errorMsgText = '处理PDF文件时发生错误: ' + err.message;
+          showError(errorMsgText);
+          console.error('PDF处理错误:', err);
+        } finally {
+          uploadBtn.innerHTML = '<i class="fa-solid fa-upload"></i><span>开始拆分</span>';
+          uploadBtn.disabled = false;
+        }
+      });
+
+      downloadAllBtn.addEventListener('click', async () => {
+        showDebug('=== 点击打包下载全部 ===');
+        if (!pdfBytes || pagesData.length === 0) {
+          showDebug('没有PDF数据');
+          return;
+        }
+
+        downloadAllBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>打包中...</span>';
+        downloadAllBtn.disabled = true;
+
+        try {
+            showDebug('开始打包...');
+            const zip = new JSZip();
+
+            for (let i = 0; i < pagesData.length; i++) {
+              const page = pagesData[i];
+              showDebug('打包第 ' + (i+1) + ' 页: ' + page.name);
+              const pdfBytesSingle = await extractSinglePage(pdfBytes, i);
+              const safeName = page.name.replace(/[\/:*?"<>|]/g, '_');
+              zip.file(`${safeName}.pdf`, pdfBytesSingle);
+            }
+
+            showDebug('生成ZIP...');
+            const content = await zip.generateAsync({ type: 'blob' });
+            showDebug('保存文件，大小: ' + content.size + ' 字节');
+            downloadFile(content, 'pdf_pages.zip');
+            showDebug('下载完成');
+          } catch (err) {
+            showDebug('打包错误: ' + err.message);
+            showDebug('堆栈: ' + err.stack);
+            showError('打包下载失败: ' + err.message);
+            console.error(err);
+          } finally {
+          downloadAllBtn.innerHTML = '<i class="fa-solid fa-cloud-download"></i><span>打包下载全部</span>';
+          downloadAllBtn.disabled = false;
+        }
+      });
+    });
+
+    async function handlePreviewClick(pageNumber, event) {
+      showDebug('=== 点击预览 ===');
+      
+      if (!pdfDoc) {
+        showDebug('pdfDoc 为空');
+        return;
+      }
+
+      try {
+        const highResDataUrl = await renderPage(pageNumber, 3.5);
+        const pageData = pagesData.find(p => p.pageNumber === pageNumber);
+        currentPreviewDataUrl = highResDataUrl;
+        
+        document.getElementById('previewArea').innerHTML = `
+          <div class="w-full h-full flex flex-col">
+            <div class="bg-gray-100 rounded-xl overflow-hidden cursor-pointer hover:ring-2 hover:ring-blue-300 transition-all relative flex items-center justify-center" onclick="openModal()" id="previewImageWrapper" style="flex: 1;">
+              <img id="previewImage" src="${highResDataUrl}" alt="第 ${pageNumber} 页预览" class="h-full w-auto object-contain" />
+            </div>
+            <div class="text-center pt-4">
+              <p class="text-gray-600 font-medium">第 ${pageNumber} 页</p>
+              <p class="text-sm text-gray-500">文件名: ${pageData?.name}.pdf</p>
+              <button onclick="openModal()" class="mt-2 px-3 py-1 bg-blue-100 text-blue-700 rounded-lg text-sm hover:bg-blue-200 transition-colors">
+                <i class="fa-solid fa-expand mr-1"></i>点击放大
+              </button>
+            </div>
+          </div>
+        `;
+
+        // 旋转图片
+        const previewImg = document.getElementById('previewImage');
+        const previewWrapper = document.getElementById('previewImageWrapper');
+        if (previewImg && previewWrapper) {
+          previewImg.style.transform = 'rotate(-90deg)';
+          previewImg.style.transformOrigin = 'center center';
+          previewWrapper.style.display = 'flex';
+          previewWrapper.style.alignItems = 'center';
+          previewWrapper.style.justifyContent = 'center';
+          previewImg.style.width = '100%';
+          previewImg.style.height = 'auto';
+          previewImg.style.maxWidth = '100%';
+          previewImg.style.objectFit = 'contain';
+        }
+
+        document.querySelectorAll('.border-blue-500').forEach(el => {
+          el.classList.remove('border-blue-500', 'bg-blue-50');
+        });
+        const parent = event.target.closest('div[class*="rounded-xl"]');
+        if (parent) {
+          parent.classList.add('border-blue-500', 'bg-blue-50');
+        }
+      } catch (err) {
+        console.error('预览失败:', err);
+        showDebug('预览失败: ' + err.message);
+      }
+    }
+
+    function displayResults() {
+      showDebug('=== 显示结果 ===');
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('resultsContainer').classList.remove('hidden');
+      const pagesList = document.getElementById('pagesList');
+      pagesList.innerHTML = '';
+
+      pagesData.forEach((page, index) => {
+        const pageItem = document.createElement('div');
+        pageItem.className = 'flex items-center justify-between p-4 rounded-xl border-2 border-gray-100 hover:border-gray-200 hover:bg-gray-50 transition-all cursor-pointer';
+        pageItem.dataset.page = page.pageNumber;
+        pageItem.innerHTML = `
+          <div class="flex items-center gap-3 flex-1 min-w-0 pointer-events-none">
+            <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0">
+              <span class="text-blue-600 font-bold text-sm">${page.pageNumber}</span>
+            </div>
+            <div class="min-w-0">
+              <input type="text" value="${page.name}" 
+                data-index="${index}" 
+                class="name-input w-32 px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pointer-events-auto"
+                placeholder="输入名称" />
+              <p class="text-xs text-gray-500 mt-1">第 ${page.pageNumber} 页</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 ml-2 pointer-events-none">
+            <button class="preview-btn p-2 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors pointer-events-auto" data-page="${page.pageNumber}" title="预览">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+            <button class="download-btn p-2 text-green-600 hover:bg-green-100 rounded-lg transition-colors pointer-events-auto" data-page="${page.pageNumber}" data-index="${index}" title="下载">
+              <i class="fa-solid fa-download"></i>
+            </button>
+          </div>
+        `;
+        pagesList.appendChild(pageItem);
+      });
+
+      document.getElementById('downloadAllBtn').disabled = false;
+
+      document.querySelectorAll('.name-input').forEach(input => {
+        input.addEventListener('change', (e) => {
+          const index = parseInt(e.target.dataset.index);
+          pagesData[index].name = e.target.value;
+          showDebug('修改名称: 第 ' + (index+1) + ' 页改为: ' + e.target.value);
+        });
+        
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            const index = parseInt(e.target.dataset.index);
+            const nextIndex = index + 1;
+            const allInputs = document.querySelectorAll('.name-input');
+            if (nextIndex < allInputs.length) {
+              const nextInput = allInputs[nextIndex];
+              nextInput.focus();
+              nextInput.select();
+              // 同时更新预览
+              const pageNumber = pagesData[nextIndex].pageNumber;
+              handlePreviewClick(pageNumber, { target: nextInput });
+            } else {
+              // 最后一页，跳转到顶部方便点击打包下载
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-page]').forEach((el) => {
+        el.addEventListener('click', async (e) => {
+          if (e.target.closest('.download-btn')) return;
+          if (e.target.closest('.name-input')) return;
+          
+          const pageNumber = parseInt(el.dataset.page);
+          await handlePreviewClick(pageNumber, e);
+        });
+      });
+
+      document.querySelectorAll('.download-btn').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          showDebug('=== 点击单个下载 ===');
+          const pageNumber = parseInt(e.currentTarget.dataset.page);
+          const index = parseInt(e.currentTarget.dataset.index);
+          const name = pagesData[index].name;
+          
+          if (!pdfBytes) {
+            showDebug('pdfBytes 为空');
+            return;
+          }
+
+          const uploadBtn = document.getElementById('uploadBtn');
+          uploadBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>下载中...</span>';
+          uploadBtn.disabled = true;
+
+          try {
+            showDebug('下载: 第 ' + pageNumber + ' 页: ' + name);
+            const pdfBytesSingle = await extractSinglePage(pdfBytes, pageNumber - 1);
+            const blob = new Blob([pdfBytesSingle], { type: 'application/pdf' });
+            const safeName = name.replace(/[\/:*?"<>|]/g, '_');
+            showDebug('保存文件: ' + safeName + '.pdf');
+            downloadFile(blob, `${safeName}.pdf`);
+            showDebug('下载完成');
+          } catch (err) {
+            showDebug('下载错误: ' + err.message);
+            showDebug('堆栈: ' + err.stack);
+            showError('下载失败: ' + err.message);
+            console.error(err);
+          } finally {
+            uploadBtn.innerHTML = '<i class="fa-solid fa-upload"></i><span>开始拆分</span>';
+            uploadBtn.disabled = false;
+          }
+        });
+      });
+    }
+  </script>
+
+    <!-- 底部信息 -->
+    <div class="bg-gray-800 text-white py-4 mt-12">
+      <div class="container mx-auto px-4 text-center">
+        <p class="text-sm">系统开发：罗工 &nbsp;&nbsp;|&nbsp;&nbsp; 反馈：13896294207</p>
+      </div>
+    </div>
+  </body>
+</html>
